@@ -1,0 +1,4 @@
+# Local bundle: one Host row (no Host logic) and its Client half.
+- insert:
+    - id: dsh-sidebar-active
+      name: dsh-sidebar-active

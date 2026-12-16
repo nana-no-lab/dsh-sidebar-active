@@ -1,0 +1,61 @@
+{
+  "name": "dsh-sidebar-active",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "A compact collapsible Active group for the DSH sidebar: running, waiting and unread-completed sessions, subagent roll-up with expandable details, inline approve/reject, and Alt+J / Alt+K cycling.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nana-no-lab/dsh-sidebar-active.git"
+  },
+  "homepage": "https://github.com/nana-no-lab/dsh-sidebar-active#readme",
+  "bugs": {
+    "url": "https://github.com/nana-no-lab/dsh-sidebar-active/issues"
+  },
+  "main": "lib/index.js",
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check test/sidebar.test.mjs",
+    "test": "node --test --test-isolation=none test/sidebar.test.mjs"
+  },
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "assets",
+    "screenshots.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session-status"
+      ]
+    },
+    "manifestVersion": 1
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

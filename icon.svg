@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sidebar active">
+  <rect width="64" height="64" rx="14" fill="#3b6cf6"/>
+  <circle cx="18" cy="21" r="5" fill="#ffffff"/>
+  <rect x="29" y="17" width="21" height="7" rx="3.5" fill="#ffffff" opacity="0.96"/>
+  <circle cx="18" cy="36" r="5" fill="#ffffff" opacity="0.78"/>
+  <rect x="29" y="32" width="16" height="7" rx="3.5" fill="#ffffff" opacity="0.78"/>
+  <rect x="11" y="48" width="42" height="5" rx="2.5" fill="#ffffff" opacity="0.46"/>
+</svg>

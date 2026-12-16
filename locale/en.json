@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Sidebar active",
+    "description": "A compact collapsible Active group in the left sidebar for sessions that are running, waiting for you, or finished but unread. Subagents roll up into their main conversation with expandable details, pending approvals can be approved or rejected inline, and Alt+J / Alt+K cycle through the list."
+  }
+}
