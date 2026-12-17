@@ -952,3 +952,172 @@ test('DOM: flat mode leaves every subagent row flush left, whether or not its ma
   assert.equal(text(document.querySelector('[data-dsa-count]')), '2')
   env.dispose()
 })
+
+test('buildRows: pinned sessions stay when idle, sort first, and a pinned subagent stays under its main parent', () => {
+  const env = makeEnv()
+  const api = loadPlugin(mainClient, env.win).factory().__test
+  seed(env, ['pDonePin', 'pActivePin', 'pIdlePin', 'pRun', 'pSubParent', 'cSubPin', 'pArchivedPin'], {
+    pActivePin: { completionUnread: true },
+    pRun: { running: true },
+  }, {
+    pDonePin: { displayTitle: 'Pinned Done', updatedAt: 5 },
+    pActivePin: { displayTitle: 'Pinned Unread', updatedAt: 40 },
+    pIdlePin: { displayTitle: 'Pinned Idle', updatedAt: 50 },
+    pRun: { displayTitle: 'Running', updatedAt: 60 },
+    pSubParent: { displayTitle: 'Sub Parent', updatedAt: 1 },
+    cSubPin: { displayTitle: 'Pinned Child', origin: 'subagent', parentId: 'pSubParent', updatedAt: 30 },
+    pArchivedPin: { displayTitle: 'Archived Pin', updatedAt: 2 },
+    archived: ['pArchivedPin'],
+  })
+  const pinned = new Set(['pIdlePin', 'pDonePin', 'pActivePin', 'cSubPin', 'pArchivedPin', 'missing'])
+  const rows = api.buildRows(env.uiWorkspace, env.status, 'merge', new Set(), null, pinned)
+  assert.deepEqual(rows.map((row) => row.id), ['pActivePin', 'pIdlePin', 'pSubParent', 'cSubPin', 'pDonePin', 'pRun'])
+
+  const activePin = rows[0]
+  assert.equal(activePin.pinned, true)
+  assert.equal(activePin.kind, 'done')
+  const idlePin = rows[1]
+  assert.equal(idlePin.pinned, true)
+  assert.equal(idlePin.kind, 'idle')
+  assert.equal(idlePin.label, '')
+  assert.equal(idlePin.updatedAt, 50)
+  const parent = rows[2]
+  assert.equal(parent.pinned, false)
+  assert.equal(parent.pinned, false)
+  assert.equal(parent.kind, 'idle')
+  assert.equal(parent.expanded, true, 'a pinned child forces its parent open')
+  assert.equal(parent.subCount, 1)
+  const child = rows[3]
+  assert.equal(child.id, 'cSubPin')
+  assert.equal(child.pinned, true)
+  assert.equal(child.child, true)
+  assert.equal(child.indent, true)
+  assert.equal(child.kind, 'idle')
+  const donePin = rows[4]
+  assert.equal(donePin.pinned, true)
+  assert.equal(donePin.kind, 'idle')
+  const running = rows[5]
+  assert.equal(running.pinned, false)
+  assert.equal(running.kind, 'running')
+  assert.equal(rows.some((row) => row.id === 'pArchivedPin'), false, 'archived pins are skipped')
+
+  const flat = api.buildRows(env.uiWorkspace, env.status, 'flat', new Set(), null, pinned)
+  assert.deepEqual(flat.map((row) => row.id), ['pActivePin', 'pIdlePin', 'cSubPin', 'pDonePin', 'pRun'])
+  assert.equal(flat.every((row) => row.indent === false), true)
+  assert.equal(flat.find((row) => row.id === 'cSubPin').pinned, true)
+  assert.equal(flat.some((row) => row.id === 'pSubParent'), false, 'flat mode never synthesizes a parent for a pinned child')
+})
+
+test('DOM: the pin button keeps a session after it becomes idle, persists, and never opens the session', async () => {
+  const env = makeEnv()
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { win } = env
+  const { document } = win
+  seed(env, ['p1', 'p2'], { p1: { running: true }, p2: { completionUnread: true } }, {
+    p1: { displayTitle: '主会话一', updatedAt: 10 },
+    p2: { displayTitle: '主会话二', updatedAt: 20 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const pin = (id) => row(id).querySelector('[data-dsa-pin]')
+
+  assert.deepEqual(rowIds(), ['p1', 'p2'])
+  assert.equal(pin('p2').getAttribute('aria-pressed'), 'false')
+  assert.equal(pin('p2').getAttribute('title'), '固定到进行中')
+  assert.equal(pin('p2').querySelector('[data-dsa-pin-head]').getAttribute('fill'), 'none')
+
+  pin('p2').click()
+  assert.deepEqual(env.opened, [], 'clicking the pin must not open the session')
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2'])
+  assert.equal(row('p2').getAttribute('data-dsa-pinned'), 'true')
+  assert.equal(pin('p2').getAttribute('aria-pressed'), 'true')
+  assert.equal(pin('p2').getAttribute('aria-label'), '取消固定 主会话二')
+  assert.equal(pin('p2').querySelector('[data-dsa-pin-head]').getAttribute('fill'), 'currentColor')
+  assert.deepEqual(rowIds(), ['p2', 'p1'], 'pinned rows come before unpinned rows')
+  const style = document.querySelector('[data-dsa-style]').textContent
+  assert.match(style, /\[data-dsa-row\]\[data-dsa-pinned="true"\] \[data-dsa-pin\]\{display:inline-flex;color:var\(--dsa-accent\)\}/)
+
+  // Host clears the unread bit: the pinned row turns idle instead of disappearing.
+  env.status.set(new Map([['p1', { running: true }], ['p2', {}]]))
+  await sleep(40)
+  assert.deepEqual(rowIds(), ['p2', 'p1'])
+  assert.equal(row('p2').querySelector('[data-dsa-dot]').getAttribute('data-dsa-dot'), 'idle')
+  assert.equal(text(row('p2').querySelector('[data-dsa-state]')), '')
+  assert.equal(row('p2').hasAttribute('data-dsa-pinned'), true)
+  assert.equal(pin('p2').getAttribute('title'), '取消固定')
+  assert.match(row('p2').getAttribute('title'), /已固定/)
+  assert.equal(document.querySelector('[data-dsa-group]').hidden, false)
+  assert.equal(text(document.querySelector('[data-dsa-count]')), '2', 'the pinned row counts as one top-level row')
+
+  // Clicking the row itself still opens it and leaves it pinned.
+  row('p2').click()
+  assert.deepEqual(env.opened, ['p2'])
+  env.render()
+  await sleep(40)
+  assert.equal(row('p2').hasAttribute('data-dsa-pinned'), true)
+
+  // Pin the still-running row, then clear all activity: only pinned rows remain.
+  pin('p1').click()
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2', 'p1'])
+  env.status.set(new Map([['p1', {}], ['p2', {}]]))
+  await sleep(40)
+  assert.deepEqual(rowIds().sort(), ['p1', 'p2'])
+  assert.equal(text(document.querySelector('[data-dsa-count]')), '2')
+
+  // Unpin both: idle sessions drop out and the group hides.
+  pin('p1').click()
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2'])
+  await sleep(40)
+  assert.deepEqual(rowIds(), ['p2'])
+  pin('p2').click()
+  await sleep(40)
+  assert.deepEqual(rowIds(), [])
+  assert.equal(document.querySelector('[data-dsa-group]').hidden, true)
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), [])
+  env.dispose()
+})
+
+test('DOM: restored pins keep an idle subagent nested under a pinned parent, stay clickable for unpin, and join Alt+J cycling', async () => {
+  const env = makeEnv()
+  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pIdle', 'c1']))
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { win } = env
+  const { document } = win
+  seed(env, ['pIdle', 'c1'], {}, {
+    pIdle: { displayTitle: '已结束主会话', updatedAt: 1 },
+    c1: { displayTitle: '已结束子代理', origin: 'subagent', parentId: 'pIdle', updatedAt: 30 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  assert.deepEqual(rowIds(), ['pIdle', 'c1'])
+  assert.equal(text(document.querySelector('[data-dsa-count]')), '1')
+  assert.equal(row('pIdle').hasAttribute('data-dsa-pinned'), true)
+  assert.equal(row('c1').hasAttribute('data-dsa-pinned'), true)
+  assert.equal(row('c1').hasAttribute('data-dsa-child'), true)
+  assert.equal(row('c1').hasAttribute('data-dsa-indent'), true)
+  assert.equal(text(row('pIdle').querySelector('[data-dsa-subs]')), '−1')
+  assert.equal(row('c1').querySelector('[data-dsa-dot]').getAttribute('data-dsa-dot'), 'idle')
+
+  const press = (init) => win.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+  press({ altKey: true, code: 'KeyJ', key: 'j' })
+  press({ altKey: true, code: 'KeyJ', key: 'j' })
+  assert.deepEqual(env.opened, ['pIdle', 'c1'], 'pinned idle rows participate in Alt+J / Alt+K')
+
+  // While c1 is selected it remains visible even after unpinning; leaving c1 collapses it.
+  row('c1').querySelector('[data-dsa-pin]').click()
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pIdle'])
+  env.uiWorkspace.mainReference.sessionId = 'pIdle'
+  env.render()
+  await sleep(40)
+  assert.deepEqual(rowIds(), ['pIdle'])
+  assert.equal(row('pIdle').querySelector('[data-dsa-subs]').hidden, true)
+
+  row('pIdle').querySelector('[data-dsa-pin]').click()
+  await sleep(40)
+  assert.deepEqual(rowIds(), [])
+  assert.equal(document.querySelector('[data-dsa-group]').hidden, true)
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), [])
+  env.dispose()
+})
