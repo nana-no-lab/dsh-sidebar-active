@@ -1,6 +1,6 @@
 # 发布与市场投稿准备
 
-本文件记录 `dsh-sidebar-active` 在 GitHub 发布、投 `awesome-dsh-plugin` 市场前的检查项和可直接套用的模板。公开仓库：<https://github.com/nana-no-lab/dsh-sidebar-active>（v0.5.0）。
+本文件记录 `dsh-sidebar-active` 在 GitHub 发布、投 `awesome-dsh-plugin` 市场前的检查项和可直接套用的模板。公开仓库：<https://github.com/nana-no-lab/dsh-sidebar-active>（v0.5.1）。
 
 ## 1. GitHub 仓库
 
@@ -18,7 +18,7 @@
 
 ```sh
 npm run check
-npm test          # 23 项全部通过
+npm test          # 24 项全部通过
 npm pack --dry-run
 ```
 
@@ -48,7 +48,7 @@ description:
 - [x] 仓库根 `package.json` 声明 `dsh.bundle.patch` 与 `dsh.client`（不是只有 `dsh.client`）。
 - [x] `cordis.patch.yml` 在根目录，`id` 与 `name` 正确。
 - [x] 真实可运行代码（`lib/client.js` 约 1100 行，零运行时依赖；Host 为合法空入口）。
-- [x] `npm run check`、`npm test`（23 项）全部通过。
+- [x] `npm run check`、`npm test`（24 项）全部通过。
 - [x] MIT `LICENSE`、`CHANGELOG.md`、完整中文 README + English summary。
 - [x] 运行时零依赖、不注册路由；隐私说明列清只写本地界面偏好。
 - [x] 创建公开 GitHub 仓库并推送本目录内容。
@@ -58,12 +58,12 @@ description:
 
 ## 4. 投稿前建议保留的证据
 
-- `npm test` 输出（23 项通过）。
+- `npm test` 输出（24 项通过）。
 - 真实 DSH 窗口截图：归并态父行（蓝点但无“运行中”文字）、右键菜单两项及对勾、选中子代理缩进与完成色变灰。
 - 版本记录 `CHANGELOG.md`；后续若市场收录，活跃维护会被定期检查，失效或长期无更新会被移除。
 
 ## 5. 本项目可对外陈述的功能事实（勿写进市场描述）
 
-- **独立完成**：仓库结构、`dsh.bundle` + `dsh.client` manifest、MIT 许可、CHANGELOG、中文 README 与英文摘要、23 项测试均已齐备。
-- **功能范围**：进行中会话分组、会话固定（图钉，已完成/空闲仍保留）、会话归档（调用宿主 `uiWorkspace.archiveSession`；活跃工作行内确认后 `{ stopActivity: true }`；失败可重试）、子代理归并（`+N` 展开/收起）、平铺子代理模式、选中子代理始终留在父行下、行内批准/拒绝、`Alt+J` / `Alt+K` 循环、主题色与已读退色、界面偏好本地持久化。
+- **独立完成**：仓库结构、`dsh.bundle` + `dsh.client` manifest、MIT 许可、CHANGELOG、中文 README 与英文摘要、24 项测试均已齐备。
+- **功能范围**：进行中会话分组（客户端热重载单实例保护）、会话固定（图钉，已完成/空闲仍保留）、会话归档（调用宿主 `uiWorkspace.archiveSession`；活跃工作行内确认后 `{ stopActivity: true }`；失败可重试）、子代理归并（`+N` 展开/收起）、平铺子代理模式、选中子代理始终留在父行下、行内批准/拒绝、`Alt+J` / `Alt+K` 循环、主题色与已读退色、界面偏好本地持久化。
 - **发布条件**：仓库公开创建满 1 天、加 `dsh-plugin` topic、`npm run check` 与 `npm test` 全部通过即可提交条目 PR；市场推广可另备干净的界面截图与 180×180 位图 icon。

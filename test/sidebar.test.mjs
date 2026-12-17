@@ -1302,3 +1302,49 @@ test('DOM: archive failures show a retryable row error, keep the row, and a retr
   assert.equal(text(document.querySelector('[data-dsa-count]')), '1')
   env.dispose()
 })
+
+test('DOM: remounting a hot-reloaded bundle disposes its predecessor and sweeps legacy duplicate groups', async () => {
+  const env = makeEnv()
+  const { document } = env.win
+  // A group left behind by an older build that did not register its disposer.
+  const legacy = document.createElement('div')
+  legacy.setAttribute('data-dsa-group', '')
+  legacy.setAttribute('data-dsa-legacy', 'true')
+  const legacyHead = document.createElement('button')
+  legacyHead.setAttribute('data-dsa-head', '')
+  legacyHead.textContent = '进行中'
+  legacy.appendChild(legacyHead)
+  document.getElementById('sidebar').insertBefore(legacy, document.querySelector('[data-slot="sidebar.workspaces"]'))
+
+  const first = loadPlugin(mainClient, env.win).factory()
+  first.apply(env.ctx)
+  seed(env, ['r1'], { r1: { running: true } }, { r1: { displayTitle: '单实例会话', updatedAt: 10 } })
+  await sleep(40)
+  assert.equal(document.querySelectorAll('[data-dsa-group]').length, 1)
+  assert.equal(document.querySelectorAll('[data-dsa-style]').length, 1)
+  assert.equal(legacy.isConnected, false, 'legacy duplicate group is removed')
+  assert.equal(legacy.getAttribute('data-dsa-stale'), '', 'legacy duplicate is marked hidden if an old timer reinserts it')
+  const firstCleanup = env.cleanups[0]
+  assert.equal(typeof firstCleanup, 'function')
+
+  // DSH HMR runs the rebuilt module again without invoking the previous fiber cleanup first.
+  const second = loadPlugin(mainClient, env.win).factory()
+  second.apply(env.ctx)
+  await sleep(40)
+  assert.equal(document.querySelectorAll('[data-dsa-group]').length, 1, 'only the newest instance stays mounted')
+  assert.equal(document.querySelectorAll('[data-dsa-head]').length, 1, 'the visible group has exactly one header')
+  assert.equal(document.querySelectorAll('[data-dsa-style]').length, 1)
+  assert.equal(document.querySelectorAll('[data-dsa-row]').length, 1)
+  assert.equal(text(document.querySelector('[data-dsa-count]')), '1')
+
+  // The host later tears down the first fiber: its already-disposed cleanup must not touch the new group.
+  firstCleanup()
+  env.status.set(new Map([['r1', { running: true }]]))
+  await sleep(40)
+  assert.equal(document.querySelectorAll('[data-dsa-group]').length, 1)
+  assert.equal(document.querySelectorAll('[data-dsa-row]').length, 1)
+  assert.equal(env.win.__dshSidebarActiveInstance__ !== undefined, true)
+  env.dispose()
+  assert.equal(document.querySelectorAll('[data-dsa-group]').length, 0)
+  assert.equal(env.win.__dshSidebarActiveInstance__, undefined)
+})
