@@ -1,9 +1,9 @@
 {
   "name": "dsh-sidebar-active",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
-  "description": "A compact collapsible Active group for the DSH sidebar: running, waiting and unread-completed sessions, pinnable and archivable rows with inline stop-and-archive confirmation, subagent roll-up with expandable details, inline approve/reject, and Alt+J / Alt+K cycling.",
+  "description": "A compact collapsible Active group for the DSH sidebar: running, waiting and unread-completed sessions, pinnable and archivable rows with a task-listing confirmation popover and undo toast, touch overflow menu, subagent roll-up with expandable details, inline approve/reject, and Alt+J / Alt+K cycling.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nana-no-lab/dsh-sidebar-active.git"

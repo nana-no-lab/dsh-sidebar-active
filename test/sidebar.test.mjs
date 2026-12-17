@@ -51,6 +51,7 @@ function makeEnv({ withFavorites = false } = {}) {
   const status = store(new Map())
   const opened = []
   const archiveCalls = []
+  const unarchiveCalls = []
   const uiWorkspace = {
     sessions: { list: sessions },
     workspaces: { list: workspaces },
@@ -68,6 +69,16 @@ function makeEnv({ withFavorites = false } = {}) {
         archivedSessionIds: [...new Set([...(snapshot.archivedSessionIds || []), id])],
       })
       if (uiWorkspace.mainReference.sessionId === id) uiWorkspace.mainReference.sessionId = null
+      return Promise.resolve()
+    },
+    unarchiveSession(id) {
+      unarchiveCalls.push(id)
+      if (env.unarchiveImpl) return env.unarchiveImpl(id)
+      const snapshot = workspaces.getSnapshot()
+      workspaces.set({
+        ...snapshot,
+        archivedSessionIds: (snapshot.archivedSessionIds || []).filter((item) => item !== id),
+      })
       return Promise.resolve()
     },
   }
@@ -90,7 +101,7 @@ function makeEnv({ withFavorites = false } = {}) {
   }
   let disposed = false
   const env = {
-    win, dom, ctx, sessions, workspaces, status, opened, archiveCalls, archiveImpl: null, uiWorkspace, cleanups,
+    win, dom, ctx, sessions, workspaces, status, opened, archiveCalls, unarchiveCalls, archiveImpl: null, unarchiveImpl: null, uiWorkspace, cleanups,
     render() { this.sessions.set(this.sessions.getSnapshot()) },
     dispose() {
       if (disposed) return
@@ -1185,7 +1196,7 @@ test('DOM: archive on a selected pinned completed row calls uiWorkspace without 
   env.dispose()
 })
 
-test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps the row and confirm uses stopActivity', async () => {
+test('DOM: active work opens an anchored confirmation listing concrete tasks; Esc/cancel keep the row and confirm uses stopActivity', async () => {
   const env = makeEnv()
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { document } = env.win
@@ -1196,6 +1207,7 @@ test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps 
   await sleep(40)
   const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
   const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const popover = () => document.querySelector('[data-dsa-archive-popover]')
   const activeError = () => {
     const error = new Error('会话有活动')
     error.name = 'WorkspaceArchiveError'
@@ -1203,8 +1215,8 @@ test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps 
       code: 'workspace/session-active',
       details: {
         activity: [
-          { kind: 'turn', items: [{ id: 'turn-1' }] },
-          { kind: 'job', items: [{ id: 'job-1' }, { id: 'job-2' }] },
+          { kind: 'turn', items: [{ id: 'turn-1', label: '整理第 8–11 页' }] },
+          { kind: 'job', items: [{ id: 'job-1', label: 'OCR 识别' }, { id: 'job-2', label: '表格导出' }] },
         ],
       },
     }
@@ -1230,27 +1242,51 @@ test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps 
   assert.deepEqual(env.opened, [])
   assert.deepEqual(rowIds(), ['r1', 'done1'])
   assert.equal(row('r1').hasAttribute('data-dsa-archive-confirm'), true)
-  const confirmBox = row('r1').querySelector('[data-dsa-archive-confirmbox]')
-  assert.equal(confirmBox.hidden, false)
-  assert.equal(confirmBox.getAttribute('data-activity'), '当前回合 1 项、后台任务 2 项')
-  assert.equal(text(confirmBox.querySelector('[data-dsa-archive-confirm]')), '停止并归档')
-  assert.equal(text(confirmBox.querySelector('[data-dsa-archive-cancel]')), '取消')
-  assert.match(row('r1').getAttribute('title'), /归档会先停止正在运行的工作（当前回合 1 项、后台任务 2 项）/)
-  assert.equal(row('r1').querySelector('[data-dsa-archive]').disabled, true, 'the plain archive button waits for confirmation')
+  const pop = popover()
+  assert.equal(pop.hidden, false)
+  assert.equal(pop.getAttribute('data-session-id'), 'r1')
+  assert.equal(text(pop.querySelector('[data-dsa-pop-title]')), '停止并归档「还在跑的任务」？')
+  assert.equal(text(pop.querySelector('[data-dsa-pop-desc]')), '以下工作还在进行，归档前会先停止：')
+  assert.deepEqual([...pop.querySelectorAll('[data-dsa-pop-activity] li')].map((li) => text(li)), [
+    '当前回合：整理第 8–11 页',
+    '后台任务：OCR 识别、表格导出',
+  ])
+  assert.equal(pop.querySelector('[data-dsa-pop-error]').hidden, true)
+  assert.equal(text(pop.querySelector('[data-dsa-archive-confirm]')), '停止并归档')
+  assert.equal(text(pop.querySelector('[data-dsa-archive-cancel]')), '取消')
+  assert.equal(document.activeElement, pop.querySelector('[data-dsa-archive-cancel]'), 'focus opens on the safe cancel button')
+  assert.match(row('r1').getAttribute('title'), /归档会先停止正在运行的工作（当前回合：整理第 8–11 页；后台任务：OCR 识别、表格导出）/)
+  assert.equal(row('r1').querySelector('[data-dsa-archive]').getAttribute('aria-expanded'), 'true')
+  assert.equal(row('r1').querySelector('[data-dsa-archive]').disabled, false)
   assert.equal(text(row('r1').querySelector('[data-dsa-state]')), '运行中')
 
-  confirmBox.querySelector('[data-dsa-archive-cancel]').click()
-  assert.equal(confirmBox.hidden, true)
+  // Escape cancels without stopping anything and returns focus to the row's archive button.
+  document.dispatchEvent(new env.win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  assert.equal(pop.hidden, true)
   assert.equal(row('r1').hasAttribute('data-dsa-archive-confirm'), false)
   assert.equal(row('r1').querySelector('[data-dsa-archive]').disabled, false)
   assert.equal(env.archiveCalls.length, 1)
+  assert.equal(document.activeElement, row('r1').querySelector('[data-dsa-archive]'))
 
+
+  // Reopen and cancel with the button.
   row('r1').querySelector('[data-dsa-archive]').click()
   await sleep(50)
-  row('r1').querySelector('[data-dsa-archive-confirm]').click()
+  assert.equal(pop.hidden, false)
+  assert.equal(env.archiveCalls.length, 2)
+  pop.querySelector('[data-dsa-archive-cancel]').click()
+  assert.equal(pop.hidden, true)
+  assert.equal(env.archiveCalls.length, 2)
+
+  // Reopen and confirm; only this call carries stopActivity.
+  row('r1').querySelector('[data-dsa-archive]').click()
+  await sleep(50)
+  assert.equal(env.archiveCalls.length, 3)
+  pop.querySelector('[data-dsa-archive-confirm]').click()
   assert.deepEqual(env.archiveCalls.slice(-1), [{ id: 'r1', options: { stopActivity: true } }])
-  assert.equal(text(row('r1').querySelector('[data-dsa-archive-confirm]')), '处理中…')
-  assert.equal(row('r1').querySelector('[data-dsa-archive-confirm]').disabled, true)
+  assert.equal(text(pop.querySelector('[data-dsa-archive-confirm]')), '处理中…')
+  assert.equal(pop.querySelector('[data-dsa-archive-confirm]').disabled, true)
+  assert.equal(pop.querySelector('[data-dsa-archive-cancel]').disabled, true)
   assert.equal(text(row('r1').querySelector('[data-dsa-state]')), '归档中…')
   assert.deepEqual(env.opened, [])
 
@@ -1258,6 +1294,8 @@ test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps 
   await sleep(60)
   assert.deepEqual(rowIds(), ['done1'])
   assert.equal(row('r1'), null)
+  assert.equal(pop.hidden, true)
+  assert.equal(text(document.querySelector('[data-dsa-toast-text]')), '已归档「还在跑的任务」')
   env.dispose()
 })
 
@@ -1288,7 +1326,7 @@ test('DOM: archive failures show a retryable row error, keep the row, and a retr
   assert.deepEqual(rowIds(), ['pDone', 'd2'])
   assert.equal(row('pDone').hasAttribute('data-dsa-archive-failed'), true)
   assert.equal(row('pDone').hasAttribute('data-dsa-archive-confirm'), false)
-  assert.equal(row('pDone').querySelector('[data-dsa-archive-confirmbox]').hidden, true)
+  assert.equal(document.querySelector('[data-dsa-archive-popover]').hidden, true)
   assert.equal(text(row('pDone').querySelector('[data-dsa-state]')), '归档失败')
   assert.match(row('pDone').getAttribute('title'), /归档失败：权限不足/)
   assert.equal(archive('pDone').disabled, false)
@@ -1300,6 +1338,115 @@ test('DOM: archive failures show a retryable row error, keep the row, and a retr
   assert.deepEqual(rowIds(), ['d2'])
   assert.equal(row('pDone'), null)
   assert.equal(text(document.querySelector('[data-dsa-count]')), '1')
+  env.dispose()
+})
+
+test('DOM: archive success shows an undo toast; undo can fail and retry, restores a pinned idle row, and announces state', async () => {
+  const env = makeEnv()
+  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pDone']))
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { document } = env.win
+  seed(env, ['pDone'], { pDone: { completionUnread: true } }, {
+    pDone: { displayTitle: '已完成的固定会话', updatedAt: 20 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const toast = () => document.querySelector('[data-dsa-toast]')
+  const toastText = () => text(document.querySelector('[data-dsa-toast-text]'))
+  const undo = () => toast().querySelector('[data-dsa-undo]')
+  row('pDone').querySelector('[data-dsa-archive]').click()
+  await sleep(60)
+  assert.deepEqual(rowIds(), [])
+  assert.equal(toast().hidden, false)
+  assert.equal(toastText(), '已归档「已完成的固定会话」')
+  assert.equal(text(undo()), '撤销')
+  assert.equal(text(document.querySelector('[data-dsa-live]')), '已归档 已完成的固定会话')
+
+  // The session finished while archived; unarchiving it brings back a pinned idle row.
+  env.status.set(new Map([['pDone', {}]]))
+  let undoAttempts = 0
+  env.unarchiveImpl = (id) => {
+    undoAttempts += 1
+    if (undoAttempts === 1) return Promise.reject(new Error('恢复失败'))
+    const snapshot = env.workspaces.getSnapshot()
+    env.workspaces.set({
+      ...snapshot,
+      archivedSessionIds: snapshot.archivedSessionIds.filter((item) => item !== id),
+    })
+    return Promise.resolve()
+  }
+  undo().click()
+  assert.equal(text(undo()), '撤销中…')
+  assert.equal(undo().disabled, true)
+  assert.equal(toastText(), '正在取消归档「已完成的固定会话」…')
+  assert.deepEqual(env.unarchiveCalls, ['pDone'])
+  await sleep(50)
+  assert.equal(toastText(), '撤销失败：恢复失败')
+  assert.equal(text(undo()), '重试')
+  assert.equal(undo().disabled, false)
+  assert.equal(toast().hidden, false)
+  assert.deepEqual(rowIds(), [])
+
+  undo().click()
+  await sleep(60)
+  assert.deepEqual(env.unarchiveCalls, ['pDone', 'pDone'])
+  assert.deepEqual(rowIds(), ['pDone'])
+  assert.equal(toastText(), '已取消归档「已完成的固定会话」')
+  assert.equal(undo().hidden, true)
+  assert.equal(text(document.querySelector('[data-dsa-live]')), '已取消归档 已完成的固定会话')
+  assert.equal(row('pDone').hasAttribute('data-dsa-pinned'), true)
+  assert.equal(row('pDone').hasAttribute('data-dsa-pinned-idle'), true)
+  assert.equal(text(row('pDone').querySelector('[data-dsa-state]')), '')
+  assert.equal(row('pDone').querySelector('[data-dsa-dot]').getAttribute('data-dsa-dot'), 'idle')
+  env.dispose()
+  assert.equal(document.querySelector('[data-dsa-toast]'), null)
+  assert.equal(document.querySelector('[data-dsa-live]'), null)
+})
+
+test('DOM: touch/narrow overflow menu exposes pin and archive, and pinned idle rows carry a fixed marker', async () => {
+  const env = makeEnv()
+  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pIdle']))
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { document } = env.win
+  seed(env, ['pIdle', 'pDone', 'pRun'], { pDone: { completionUnread: true }, pRun: { running: true } }, {
+    pIdle: { displayTitle: '固定后的空闲会话', updatedAt: 10 },
+    pDone: { displayTitle: '待固定的完成会话', updatedAt: 20 },
+    pRun: { displayTitle: '普通运行会话', updatedAt: 30 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const more = (id) => row(id).querySelector('[data-dsa-more]')
+  const menu = () => document.querySelector('[data-dsa-row-menu]')
+  assert.deepEqual(rowIds(), ['pIdle', 'pRun', 'pDone'])
+  assert.equal(row('pIdle').hasAttribute('data-dsa-pinned-idle'), true)
+  assert.equal(row('pRun').hasAttribute('data-dsa-pinned-idle'), false)
+  const style = document.querySelector('[data-dsa-style]').textContent
+  assert.match(style, /\[data-dsa-row\]\[data-dsa-pinned-idle="true"\] \[data-dsa-state\]::before\{content:"已固定"\}/)
+  assert.match(style, /@media \(hover:none\),\(max-width:700px\)\{[\s\S]*?\[data-dsa-more\]\{display:inline-flex\}/)
+  assert.equal(more('pDone').getAttribute('aria-haspopup'), 'menu')
+
+  more('pDone').click()
+  assert.equal(menu().hidden, false)
+  assert.equal(menu().getAttribute('data-session-id'), 'pDone')
+  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['固定到进行中', '归档会话'])
+  assert.equal(document.activeElement, menu().querySelector('[data-dsa-row-menu-item="pin"]'))
+  menu().querySelector('[data-dsa-row-menu-item="pin"]').click()
+  assert.equal(menu().hidden, true)
+  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pIdle', 'pDone'])
+  assert.deepEqual(rowIds(), ['pDone', 'pIdle', 'pRun'])
+  assert.equal(row('pDone').querySelector('[data-dsa-pin]').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(env.opened, [])
+
+  more('pDone').click()
+  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['取消固定', '归档会话'])
+  menu().querySelector('[data-dsa-row-menu-item="archive"]').click()
+  await sleep(60)
+  assert.equal(menu().hidden, true)
+  assert.deepEqual(env.archiveCalls, [{ id: 'pDone', options: {} }])
+  assert.deepEqual(env.opened, [])
+  assert.deepEqual(rowIds(), ['pIdle', 'pRun'])
   env.dispose()
 })
 
