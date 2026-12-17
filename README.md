@@ -2,13 +2,15 @@
 
 一个独立的 DSH 小插件：在左侧栏放一个可折叠的“进行中”分组，只回答一件事——**现在有什么在等我？**
 
-纯客户端、零运行时依赖、不注册任何路由，装好即可独立工作。当前版本 **0.4.0**。
+纯客户端、零运行时依赖、不注册任何路由，装好即可独立工作。当前版本 **0.5.0**。
 
 ![归并模式界面示意：父行带 +N，展开的子代理缩进显示](assets/screenshot-1-merge.png)
 
 ![右键切换子代理显示方式：子代理单独显示时全部顶格](assets/screenshot-2-flat.png)
 
 ![固定会话界面示意：已完成的会话用图钉留在分组顶部](assets/screenshot-3-pin.png)
+
+![归档会话界面示意：行尾归档图标与停止并归档的行内确认](assets/screenshot-4-archive.png)
 
 <sub>以上为界面示意图，使用虚构的演示会话；实际配色跟随 DSH 主题。</sub>
 
@@ -18,6 +20,7 @@
 - 每行显示标题和状态：运行中、待审批、待审计划、待回答、刚完成、出错未读。
 - **子代理默认并进主会话**：父行带 `+N` 徽标，点一下就地展开明细；右键分组标题可切换“归并到主会话 / 子代理单独显示”。
 - **会话可以钉住**：行尾图钉按钮把会话固定在“进行中”里；完成、未读清掉、进入空闲后也不会消失，固定项排在最前。
+- **会话可以归档**：行尾归档按钮直接调用 DSH 的会话归档接口；如果还有运行中的工作，会在行内先确认，再选择停止这些工作并归档。
 - **待审批的行可以直接处理**：行尾出现“批准”“拒绝”两个小按钮，点了就地生效，不用先打开会话。桌面端悬停或键盘聚焦到该行时显示，触屏和窄屏常显。
 - **`Alt+J` / `Alt+K` 在列表里循环跳转**：下一个、上一个，头尾相接；当前会话不在列表里时，`Alt+J` 跳到第一个、`Alt+K` 跳到最后一个。焦点在输入框里也能用，中文输入法组合中不触发，带 Ctrl、Shift、Win 的组合不触发。
 - 没有进行中的会话时整个分组隐藏，不占位置；收起偏好记在本机 `localStorage`。
@@ -65,6 +68,16 @@
 - `Alt+J` / `Alt+K` 循环、行内审批和点开会话都包含固定行。
 - 固定只是客户端显示偏好，不修改会话本身，不改动宿主的会话列表、归档状态或未读状态。
 
+## 归档会话
+
+- 每行行尾有归档图标按钮（DSH 归档盒轮廓）：桌面端悬停或键盘聚焦该行时出现，触屏和窄屏常显。点归档不会打开会话，也不改动本地会话数据。
+- **普通归档**：点下后按钮禁用、行内显示“归档中…”，调用 `uiWorkspace.archiveSession(id)`；成功后由宿主更新列表，归档的会话从“进行中”消失（包括固定行、刚完成保留行和当前选中的会话）。归档不会清除本机的图钉偏好；以后取消归档时，若仍符合固定显示条件会恢复固定。
+- **有运行中的工作**：宿主会以 `WorkspaceArchiveError`（`workspace/session-active`）拒绝普通归档。插件不绕过这个拒绝，而是在该行显示 `停止并归档` 与 `取消` 两个按钮，并在悬停提示里列出被报告的工作（当前回合、子代理、后台任务、定时任务等）。点 `取消` 只关闭确认，不会停止任何工作；点 `停止并归档` 才会调用 `uiWorkspace.archiveSession(id, { stopActivity: true })`，先停止这些工作再归档。
+- 确认和处理中该行的图钉、普通审批按钮与归档图标会暂时隐藏，避免误点；按钮禁用并显示“处理中…”，行内状态显示“归档中…”。成功归档后整行消失。
+- 失败时行保留并显示红色“归档失败”，具体原因放在悬停提示；可以直接再点归档或确认按钮重试。归档中的“归档中…”使用中性色，不覆盖成功/错误状态色。
+- 归档行为、权限和停止工作都由 DSH 宿主决定；当前环境没有提供归档接口时，行内提示“归档失败”并可在提示中看到原因。
+- 归并模式下归档父会话由宿主报告被停止的工作（如子代理）；归档子代理只处理该子代理会话。已归档的会话不显示；失去父会话的活跃子代理按原有规则独立显示。
+
 ## 排序
 
 从上到下按“最需要你动手”的顺序：
@@ -93,12 +106,13 @@
 
 ## 看完才走
 
-一条“刚完成未读”或“出错未读”被点开后，会留在原位直到你切到别的会话才移除，避免鼠标下的行突然消失。同一会话如果本来就在你眼前读着、跑完后才出现在列表里，也同样保留到你离开它为止；宿主在阅读后清掉未读位不会把它带走。只有真正切到别的会话才释放。这是有意为之。选中的子代理在未读被清掉后仍借由“选中强制跟随”留在父行下，离开即消失。**点了图钉的会话不遵循这个“离开就消失”的规则，会一直留在列表里，直到你取消固定。**
+一条“刚完成未读”或“出错未读”被点开后，会留在原位直到你切到别的会话才移除，避免鼠标下的行突然消失。同一会话如果本来就在你眼前读着、跑完后才出现在列表里，也同样保留到你离开它为止；宿主在阅读后清掉未读位不会把它带走。只有真正切到别的会话才释放。这是有意为之。选中的子代理在未读被清掉后仍借由“选中强制跟随”留在父行下，离开即消失。**点了图钉的会话不遵循这个“离开就消失”的规则，会一直留在列表里，直到你取消固定。** 归档成功后保留状态立即解除，不会留下已归档的“幽灵行”。
 
 ## 数据来源与隐私
 
 读取 DSH 的 `uiWorkspace.sessions.list`、`uiWorkspace.workspaces.list` 和 `uiSession.sessionStatus` 公开快照；`status.pendingInteraction` 是 DSH 客户端当前的待处理对象本身。运行状态和未读状态由 DSH 维护；DSH 的阅读状态在宿主重启后会重置，这是宿主原生行为。
 
+- 归档调用 DSH 的 `uiWorkspace.archiveSession`（活跃工作确认后带 `stopActivity: true`），由宿主执行权限检查、停止工作和更新归档列表；插件不额外发网络请求，也不保存归档结果。
 - 不联网、不发请求、不注册路由、不写 Host 逻辑。
 - 只在本机 `localStorage` 保存界面偏好：`dsh-sidebar-active:collapsed.v1`（折叠）、`dsh-sidebar-active:subagent-mode.v1`（归并/平铺）、`dsh-sidebar-active:expanded.v1`（哪些父行展开了，最多 100 个）、`dsh-sidebar-active:pinned.v1`（固定的会话 ID，最多 100 个）。
 - 不存储会话内容、审批结果或任何凭据。
@@ -106,7 +120,7 @@
 ## 文件
 
 - `lib/index.js`：Host 空入口。
-- `lib/client.js`：浏览器端分组、子代理归并、图钉固定、状态订阅、行内审批、快捷键、右键菜单与样式。
+- `lib/client.js`：浏览器端分组、子代理归并、图钉固定、会话归档确认、状态订阅、行内审批、快捷键、右键菜单与样式。
 - `test/sidebar.test.mjs`：用 jsdom 加载真实 `client.js` 的测试。
 - `locale/zh.json`、`locale/en.json`：插件标题与简介。
 - `cordis.patch.yml`：安装时插入的插件行。
@@ -119,14 +133,14 @@
 ```sh
 npm install
 npm run check   # 语法检查
-npm test        # 20 项测试
+npm test        # 23 项测试
 ```
 
 运行时零依赖，仅开发测试使用 `jsdom`。
 
 ## English summary
 
-**Sidebar Active** is a small pure-client plugin for DeepSeek Harness. It adds a collapsible *Active* group to the left sidebar with running, waiting and unread-completed sessions. Each row has a pin button; pinned sessions stay at the top even after they finish and become idle. Pending approvals can be approved or rejected inline, and `Alt+J` / `Alt+K` cycle through visible rows. Subagents roll up into their parent by default with a `+N` badge to expand indented child rows; a right-click menu on the header switches between roll-up and a flat subagent list, persisted locally. Completion tints clear on rows currently being read. Zero runtime dependencies, no network, no extra routes.
+**Sidebar Active** is a small pure-client plugin for DeepSeek Harness. It adds a collapsible *Active* group to the left sidebar with running, waiting and unread-completed sessions. Each row has a pin button and an archive button: pinned sessions stay at the top even after they finish and become idle, while archiving calls DSH's own `uiWorkspace.archiveSession` and asks inline before stopping active work. Pending approvals can be approved or rejected inline, and `Alt+J` / `Alt+K` cycle through visible rows. Subagents roll up into their parent by default with a `+N` badge to expand indented child rows; a right-click menu on the header switches between roll-up and a flat subagent list, persisted locally. Completion tints clear on rows currently being read. Zero runtime dependencies, no network, no extra routes.
 
 ## 许可
 

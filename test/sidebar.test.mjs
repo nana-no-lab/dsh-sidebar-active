@@ -50,6 +50,7 @@ function makeEnv({ withFavorites = false } = {}) {
   const workspaces = store({ archivedSessionIds: [] })
   const status = store(new Map())
   const opened = []
+  const archiveCalls = []
   const uiWorkspace = {
     sessions: { list: sessions },
     workspaces: { list: workspaces },
@@ -57,6 +58,17 @@ function makeEnv({ withFavorites = false } = {}) {
     openSession(id) {
       opened.push(id)
       uiWorkspace.mainReference.sessionId = id
+    },
+    archiveSession(id, options = {}) {
+      archiveCalls.push({ id, options })
+      if (env.archiveImpl) return env.archiveImpl(id, options)
+      const snapshot = workspaces.getSnapshot()
+      workspaces.set({
+        ...snapshot,
+        archivedSessionIds: [...new Set([...(snapshot.archivedSessionIds || []), id])],
+      })
+      if (uiWorkspace.mainReference.sessionId === id) uiWorkspace.mainReference.sessionId = null
+      return Promise.resolve()
     },
   }
   const services = { uiWorkspace, uiSession: { sessionStatus: status } }
@@ -78,7 +90,7 @@ function makeEnv({ withFavorites = false } = {}) {
   }
   let disposed = false
   const env = {
-    win, dom, ctx, sessions, workspaces, status, opened, uiWorkspace, cleanups,
+    win, dom, ctx, sessions, workspaces, status, opened, archiveCalls, archiveImpl: null, uiWorkspace, cleanups,
     render() { this.sessions.set(this.sessions.getSnapshot()) },
     dispose() {
       if (disposed) return
@@ -1119,5 +1131,174 @@ test('DOM: restored pins keep an idle subagent nested under a pinned parent, sta
   assert.deepEqual(rowIds(), [])
   assert.equal(document.querySelector('[data-dsa-group]').hidden, true)
   assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), [])
+  env.dispose()
+})
+
+test('DOM: archive on a selected pinned completed row calls uiWorkspace without opening, shows busy, and removes it cleanly', async () => {
+  const env = makeEnv()
+  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pDone']))
+  env.uiWorkspace.mainReference.sessionId = 'pDone'
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { document } = env.win
+  seed(env, ['pRun', 'pDone'], { pRun: { running: true }, pDone: { completionUnread: true } }, {
+    pRun: { displayTitle: '仍在运行', updatedAt: 50 },
+    pDone: { displayTitle: '刚完成并固定', updatedAt: 20 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const archive = (id) => row(id).querySelector('[data-dsa-archive]')
+  assert.deepEqual(rowIds(), ['pDone', 'pRun'])
+  assert.equal(row('pDone').hasAttribute('data-dsa-pinned'), true)
+  assert.ok(row('pDone').querySelector('[data-dsa-archive] [viewBox="0 0 16 16"]'))
+  const style = document.querySelector('[data-dsa-style]').textContent
+  assert.match(style, /\[data-dsa-row\]:hover \[data-dsa-archive\],\s*\[data-dsa-row\]:focus-within \[data-dsa-archive\]\{display:inline-flex\}/)
+  assert.match(style, /@media \(hover:none\)\{[\s\S]*?\[data-dsa-archive\]\{display:inline-flex\}/)
+
+  let finishArchive
+  env.archiveImpl = (id) => new Promise((resolve) => {
+    finishArchive = () => {
+      const snapshot = env.workspaces.getSnapshot()
+      env.workspaces.set({ ...snapshot, archivedSessionIds: [...snapshot.archivedSessionIds, id] })
+      if (env.uiWorkspace.mainReference.sessionId === id) env.uiWorkspace.mainReference.sessionId = null
+      resolve()
+    }
+  })
+  archive('pDone').click()
+  assert.deepEqual(env.opened, [], 'archiving must not open the session')
+  assert.deepEqual(env.archiveCalls, [{ id: 'pDone', options: {} }])
+  assert.equal(archive('pDone').disabled, true)
+  assert.equal(archive('pDone').getAttribute('aria-busy'), 'true')
+  assert.equal(archive('pDone').getAttribute('title'), '归档中…')
+  assert.equal(text(row('pDone').querySelector('[data-dsa-state]')), '归档中…')
+  assert.equal(row('pDone').hasAttribute('data-dsa-archiving'), true)
+  archive('pDone').click()
+  assert.equal(env.archiveCalls.length, 1, 'a disabled archive button does not submit twice')
+
+  finishArchive()
+  await sleep(60)
+  assert.deepEqual(rowIds(), ['pRun'])
+  assert.equal(row('pDone'), null)
+  assert.equal(document.querySelector('[data-dsa-group]').hidden, false)
+  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pDone'], 'archiving keeps the local pin preference')
+  assert.deepEqual(env.opened, [])
+  env.dispose()
+})
+
+test('DOM: active work shows inline stop-and-archive confirmation; cancel keeps the row and confirm uses stopActivity', async () => {
+  const env = makeEnv()
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { document } = env.win
+  seed(env, ['r1', 'done1'], { r1: { running: true }, done1: { completionUnread: true } }, {
+    r1: { displayTitle: '还在跑的任务', updatedAt: 40 },
+    done1: { displayTitle: '已完成会话', updatedAt: 10 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const activeError = () => {
+    const error = new Error('会话有活动')
+    error.name = 'WorkspaceArchiveError'
+    error.rpcError = {
+      code: 'workspace/session-active',
+      details: {
+        activity: [
+          { kind: 'turn', items: [{ id: 'turn-1' }] },
+          { kind: 'job', items: [{ id: 'job-1' }, { id: 'job-2' }] },
+        ],
+      },
+    }
+    return error
+  }
+  let resolveStop
+  env.archiveImpl = (id, options) => {
+    if (options.stopActivity === true) {
+      return new Promise((resolve) => {
+        resolveStop = () => {
+          const snapshot = env.workspaces.getSnapshot()
+          env.workspaces.set({ ...snapshot, archivedSessionIds: [...snapshot.archivedSessionIds, id] })
+          resolve()
+        }
+      })
+    }
+    return Promise.reject(activeError())
+  }
+
+  row('r1').querySelector('[data-dsa-archive]').click()
+  await sleep(50)
+  assert.deepEqual(env.archiveCalls, [{ id: 'r1', options: {} }])
+  assert.deepEqual(env.opened, [])
+  assert.deepEqual(rowIds(), ['r1', 'done1'])
+  assert.equal(row('r1').hasAttribute('data-dsa-archive-confirm'), true)
+  const confirmBox = row('r1').querySelector('[data-dsa-archive-confirmbox]')
+  assert.equal(confirmBox.hidden, false)
+  assert.equal(confirmBox.getAttribute('data-activity'), '当前回合 1 项、后台任务 2 项')
+  assert.equal(text(confirmBox.querySelector('[data-dsa-archive-confirm]')), '停止并归档')
+  assert.equal(text(confirmBox.querySelector('[data-dsa-archive-cancel]')), '取消')
+  assert.match(row('r1').getAttribute('title'), /归档会先停止正在运行的工作（当前回合 1 项、后台任务 2 项）/)
+  assert.equal(row('r1').querySelector('[data-dsa-archive]').disabled, true, 'the plain archive button waits for confirmation')
+  assert.equal(text(row('r1').querySelector('[data-dsa-state]')), '运行中')
+
+  confirmBox.querySelector('[data-dsa-archive-cancel]').click()
+  assert.equal(confirmBox.hidden, true)
+  assert.equal(row('r1').hasAttribute('data-dsa-archive-confirm'), false)
+  assert.equal(row('r1').querySelector('[data-dsa-archive]').disabled, false)
+  assert.equal(env.archiveCalls.length, 1)
+
+  row('r1').querySelector('[data-dsa-archive]').click()
+  await sleep(50)
+  row('r1').querySelector('[data-dsa-archive-confirm]').click()
+  assert.deepEqual(env.archiveCalls.slice(-1), [{ id: 'r1', options: { stopActivity: true } }])
+  assert.equal(text(row('r1').querySelector('[data-dsa-archive-confirm]')), '处理中…')
+  assert.equal(row('r1').querySelector('[data-dsa-archive-confirm]').disabled, true)
+  assert.equal(text(row('r1').querySelector('[data-dsa-state]')), '归档中…')
+  assert.deepEqual(env.opened, [])
+
+  resolveStop()
+  await sleep(60)
+  assert.deepEqual(rowIds(), ['done1'])
+  assert.equal(row('r1'), null)
+  env.dispose()
+})
+
+test('DOM: archive failures show a retryable row error, keep the row, and a retry succeeds', async () => {
+  const env = makeEnv()
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { document } = env.win
+  seed(env, ['pDone', 'd2'], { pDone: { completionUnread: true }, d2: { completionUnread: true } }, {
+    pDone: { displayTitle: '归档会失败的会话', updatedAt: 20 },
+    d2: { displayTitle: '其他会话', updatedAt: 10 },
+  })
+  await sleep(40)
+  const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
+  const row = (id) => document.querySelector(`[data-dsa-row][data-session-id="${id}"]`)
+  const archive = (id) => row(id).querySelector('[data-dsa-archive]')
+  let attempts = 0
+  env.archiveImpl = (id) => {
+    attempts += 1
+    if (attempts === 1) return Promise.reject(new Error('权限不足'))
+    const snapshot = env.workspaces.getSnapshot()
+    env.workspaces.set({ ...snapshot, archivedSessionIds: [...snapshot.archivedSessionIds, id] })
+    return Promise.resolve()
+  }
+  archive('pDone').click()
+  await sleep(50)
+  assert.deepEqual(env.archiveCalls, [{ id: 'pDone', options: {} }])
+  assert.deepEqual(env.opened, [])
+  assert.deepEqual(rowIds(), ['pDone', 'd2'])
+  assert.equal(row('pDone').hasAttribute('data-dsa-archive-failed'), true)
+  assert.equal(row('pDone').hasAttribute('data-dsa-archive-confirm'), false)
+  assert.equal(row('pDone').querySelector('[data-dsa-archive-confirmbox]').hidden, true)
+  assert.equal(text(row('pDone').querySelector('[data-dsa-state]')), '归档失败')
+  assert.match(row('pDone').getAttribute('title'), /归档失败：权限不足/)
+  assert.equal(archive('pDone').disabled, false)
+  assert.equal(archive('pDone').getAttribute('aria-label'), '归档 归档会失败的会话')
+
+  archive('pDone').click()
+  await sleep(60)
+  assert.equal(env.archiveCalls.length, 2)
+  assert.deepEqual(rowIds(), ['d2'])
+  assert.equal(row('pDone'), null)
+  assert.equal(text(document.querySelector('[data-dsa-count]')), '1')
   env.dispose()
 })

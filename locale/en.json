@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Sidebar active",
-    "description": "A compact collapsible Active group in the left sidebar for sessions that are running, waiting for you, or finished but unread. Sessions can be pinned to stay in the group, subagents roll up into their main conversation with expandable details, pending approvals can be approved or rejected inline, and Alt+J / Alt+K cycle through the list."
+    "description": "A compact collapsible Active group in the left sidebar for sessions that are running, waiting for you, or finished but unread. Sessions can be pinned to stay in the group or archived, with active work stopped only after inline confirmation; subagents roll up into their main conversation with expandable details, pending approvals can be approved or rejected inline, and Alt+J / Alt+K cycle through the list."
   }
 }
