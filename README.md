@@ -2,13 +2,13 @@
 
 一个独立的 DSH 小插件：在左侧栏放一个可折叠的“进行中”分组，只回答一件事——**现在有什么在等我？**
 
-纯客户端、零运行时依赖、不注册任何路由，装好即可独立工作。当前版本 **0.6.0**。
+纯客户端、零运行时依赖、不注册任何路由，装好即可独立工作。当前版本 **0.7.0**。
 
 ![归并模式界面示意：父行带 +N，展开的子代理缩进显示](assets/screenshot-1-merge.png)
 
 ![右键切换子代理显示方式：子代理单独显示时全部顶格](assets/screenshot-2-flat.png)
 
-![固定会话界面示意：已完成的会话用图钉留在分组顶部](assets/screenshot-3-pin.png)
+![暂留会话界面示意：已完成的会话用图钉暂留在分组顶部](assets/screenshot-3-pin.png)
 
 ![归档会话界面示意：锚定在行下方的确认浮层，列出会被停止的具体任务](assets/screenshot-4-archive.png)
 
@@ -19,15 +19,23 @@
 - 列出 AI 正在运行的会话、等你回应的会话，以及已结束但还没看过的会话。
 - 每行显示标题和状态：运行中、待审批、待审计划、待回答、刚完成、出错未读。
 - **子代理默认并进主会话**：父行带 `+N` 徽标，点一下就地展开明细；右键分组标题可切换“归并到主会话 / 子代理单独显示”。
-- **会话可以钉住**：行尾图钉按钮把会话固定在“进行中”里；完成、未读清掉、进入空闲后也不会消失，固定项排在最前。
+- **会话可以暂留**：行尾图钉按钮把会话暂留在“进行中”里；完成、未读清掉、进入空闲后也不会消失，暂留项只在“进行中”分组内部排在最前，不会变成原生置顶。
 - **会话可以归档，也可以反悔**：行尾归档按钮直接调用 DSH 的会话归档接口；如果还有运行中的工作，会弹出列出具体任务的确认浮层，确认后才停止并归档。归档成功后有“撤销”提示，调用宿主取消归档。
 - **待审批的行可以直接处理**：行尾出现“批准”“拒绝”两个小按钮，点了就地生效，不用先打开会话。桌面端悬停或键盘聚焦到该行时显示，触屏和窄屏常显。
 - **`Alt+J` / `Alt+K` 在列表里循环跳转**：下一个、上一个，头尾相接；当前会话不在列表里时，`Alt+J` 跳到第一个、`Alt+K` 跳到最后一个。焦点在输入框里也能用，中文输入法组合中不触发，带 Ctrl、Shift、Win 的组合不触发。
 - 没有进行中的会话时整个分组隐藏，不占位置；收起偏好记在本机 `localStorage`。
 
+## 挂在侧栏的哪里
+
+从上到下的顺序始终是：**DSH 原生“置顶” → “进行中” → 普通会话列表**。
+
+- 原生置顶区由 DSH 自己管理（运行时宿主 `[data-runtime-pinned-host]`）；它出现、消失、折叠，或运行时重新挂载时把它移到别的位置，插件都会把“进行中”重新放回它后面，并且在同级的 CSS `order` 里再把两者固定在普通会话之前，避免两个块上下互换或闪现错误顺序。
+- 普通会话区仍在“进行中”后面；没有进行中会话时整个分组隐藏，普通会话自然上移。原生置顶块仍然保持在最上面，不会因为某个会话开始或结束而沉到“进行中”下方。
+- 插件不移动原生置顶块里的行，不调用 `pinSession / unpinSession`，也不读写宿主的 `pinnedSessionIds`。下面说的“暂留”只是插件自己分组内部的状态。
+
 ## 安装
 
-源码托管在 [GitHub](https://github.com/nana-no-lab/dsh-sidebar-active)。当前尚未发布到 npm 或 DSH 插件市场，请先把本仓库作为 **本地 DSH bundle** 加载：仓库的 `package.json` 已声明 `dsh.bundle` 与 `dsh.client`，`cordis.patch.yml` 会在加载时插入插件行。把它加入你的 DSH profile 的依赖与 bundle 列表，刷新或重载后，左侧栏的“工作区”上方就会出现“进行中”。
+源码托管在 [GitHub](https://github.com/nana-no-lab/dsh-sidebar-active)。当前尚未发布到 npm 或 DSH 插件市场，请先把本仓库作为 **本地 DSH bundle** 加载：仓库的 `package.json` 已声明 `dsh.bundle` 与 `dsh.client`，`cordis.patch.yml` 会在加载时插入插件行。把它加入你的 DSH profile 的依赖与 bundle 列表，刷新或重载后，左侧栏里就会出现“进行中”。
 
 上架市场后这里会改为市场安装方式。
 
@@ -56,34 +64,36 @@
 - 键盘也可以：标题聚焦后按 `Shift+F10` 或菜单键打开，方向键移动，`Enter` / 空格选择，`Esc` 关闭并把焦点还给标题。
 - “子代理单独显示”是显式的平铺模式：每个活跃会话（含子代理）各占一行，不显示箭头，不出现 `+N`，也不做父行归并；离开该模式回到归并即可恢复原偏好。此模式只列活跃会话：一个没在跑、没待处理、也没未读的主会话不会出现在“进行中”里——如果只有子代理在跑，列表里就只有子代理自己那一行（蓝点、状态“运行中”，没有父行外壳）。主会话自己也在跑或有待处理/未读时，父子各占一行，按优先级和更新时间排序，不保证相邻。**平铺模式里主对话和子代理不绑定，所有子代理行一律顶格、不缩进**；缩进只存在于归并模式展开的子代理行。选中子代理也不会在平铺模式下强制并回父行（该模式本就是分开显示）。
 
-## 固定会话（图钉）
+## 暂留会话（图钉）
 
-- 每行行尾有一个图钉按钮：桌面端鼠标悬停或键盘聚焦到该行时出现，触屏和窄屏常显。点图钉只切换固定状态，不会打开会话。
-- 固定后图钉变成主题蓝实心并一直显示；再点一次取消固定。未固定时用 DSH 的图钉轮廓，固定后填充实心，样式跟随当前主题。
-- **已完成也能留下**：固定不看运行/未读状态。会话结束后、未读被点开并清除后，固定行仍然留在“进行中”里；没有活跃状态时显示中性灰圆点，状态位有一个弱化的“已固定”标记，提示与无障碍标签也写明“已固定”。
-- **排序**：固定行整体排在最前；固定行之间仍按“待处理 → 运行中 → 出错 → 完成 → 空闲”和更新时间排序，其余行保持原排序。标题旁的数字按顶层行计数，固定行也占一个顶层名额。
-- **归并模式下的固定子代理**：固定的子代理和选中的子代理一样留在所属主会话下方，并让父行自动展开；父会话自己已空闲时也会为了它保留一行中性父行（不把它重新标成运行）。同一父行下有多个子代理时，固定的子代理排在子行最前；此时点父行 `−N` 收起不会隐藏固定子代理，要先取消它的固定。
-- **平铺模式下的固定子代理**：仍按平铺规则各占一行，全部顶格，不合成父行；固定项同样排在最前。
-- 固定偏好存在本机 `localStorage` 的 `dsh-sidebar-active:pinned.v1`（最多 100 个会话 ID，按固定先后保留最近的），刷新或重开仍在。被移除、空白或已归档的会话不显示；已选中的子代理取消固定后，如果仍处于选中状态，仍按“选中不脱离父行”的规则留到离开为止。
-- `Alt+J` / `Alt+K` 循环、行内审批和点开会话都包含固定行。
-- 固定只是客户端显示偏好，不修改会话本身，不改动宿主的会话列表、归档状态或未读状态。
+“暂留”是插件自己的分组内状态：只决定会话还留在“进行中”里并在本组内部排前；它不调用 DSH 原生置顶接口，也不会改变左侧栏“置顶”区里会话的顺序。
+
+- 每行行尾有一个图钉按钮：桌面端鼠标悬停或键盘聚焦到该行时出现，触屏和窄屏常显。点图钉只切换暂留状态，不会打开会话。
+- 暂留后图钉变成主题蓝实心并一直显示；再点一次取消暂留。未暂留时用 DSH 的图钉轮廓，暂留后填充实心，样式跟随当前主题。
+- **已完成也能留下**：暂留不看运行/未读状态。会话结束后、未读被点开并清除后，暂留行仍然留在“进行中”里；没有活跃状态时显示中性灰圆点，状态位有一个弱化的“已暂留”标记，提示与无障碍标签也写明“已暂留”。
+- **排序**：在“进行中”分组内部，暂留行整体排在最前；暂留行之间仍按“待处理 → 运行中 → 出错 → 完成 → 空闲”和更新时间排序，其余行保持原排序。标题旁的数字按顶层行计数，暂留行也占一个顶层名额。
+- **归并模式下的暂留子代理**：暂留的子代理和选中的子代理一样留在所属主会话下方，并让父行自动展开；父会话自己已空闲时也会为了它保留一行中性父行（不把它重新标成运行）。同一父行下有多个子代理时，暂留的子代理排在子行最前；此时点父行 `−N` 收起不会隐藏暂留子代理，要先取消它的暂留。
+- **平铺模式下的暂留子代理**：仍按平铺规则各占一行，全部顶格，不合成父行；暂留项同样排在最前。
+- 暂留偏好存在本机 `localStorage` 的 `dsh-sidebar-active:retained.v1`（最多 100 个会话 ID，按暂留先后保留最近的），刷新或重开仍在。升级时会自动读取旧的 `dsh-sidebar-active:pinned.v1` 并迁到新键，原有暂留不会丢失。被移除、空白或已归档的会话不显示；已选中的子代理取消暂留后，如果仍处于选中状态，仍按“选中不脱离父行”的规则留到离开为止。
+- `Alt+J` / `Alt+K` 循环、行内审批和点开会话都包含暂留行。
+- 暂留只是客户端显示偏好，不修改会话本身，不改动宿主的会话列表、归档状态、未读状态或原生置顶状态。
 
 ## 归档会话
 
 - 每行行尾有归档图标按钮（DSH 归档盒轮廓）：桌面端悬停或键盘聚焦该行时出现，触屏和窄屏常显。点归档不会打开会话，也不改动本地会话数据。
-- **普通归档**：点下后按钮禁用、行内显示“归档中…”，调用 `uiWorkspace.archiveSession(id)`；成功后由宿主更新列表，归档的会话从“进行中”消失（包括固定行、刚完成保留行和当前选中的会话）。归档不会清除本机的图钉偏好；以后取消归档时，若仍符合固定显示条件会恢复固定。
+- **普通归档**：点下后按钮禁用、行内显示“归档中…”，调用 `uiWorkspace.archiveSession(id)`；成功后由宿主更新列表，归档的会话从“进行中”消失（包括暂留行、刚完成保留行和当前选中的会话）。归档不会清除本机的暂留偏好；以后取消归档时，若仍符合暂留显示条件会恢复暂留。
 - **有运行中的工作**：宿主会以 `WorkspaceArchiveError`（`workspace/session-active`）拒绝普通归档。插件不绕过这个拒绝，而是在该行旁弹出一个锚定的小浮层（`role="dialog"`）：标题写明要归档的会话，下方逐条列出会被停止的具体工作。`details.activity` 里每类工作显示为“当前回合 / 子代理 / 后台任务 / 定时任务：任务名称”，有名称用名称，没有就用 ID；同类最多列 4 个，更多显示“等 N 项”。确认按钮只在这之后调用 `uiWorkspace.archiveSession(id, { stopActivity: true })`。
 - **确认浮层交互**：打开时焦点落在安全的“取消”按钮；`取消`、`Esc`、点击浮层外、窗口失焦、滚动或缩放都会关闭确认，不会停止任何工作，并把焦点还给该行的归档按钮。浮层内按钮有正常焦点样式；浮层按行位置自动放在下方，空间不够会翻到上方，并限制在视窗内。
 - **处理中**：确认后两个按钮禁用，确认按钮显示“处理中…”，行内状态显示“归档中…”、归档按钮禁用；成功归档后整行消失、浮层关闭。归档中状态使用中性色，不覆盖成功/错误状态色。
 - **失败与重试**：失败时行保留并显示红色“归档失败”，具体原因显示在浮层内的 `role="alert"` 和行悬停提示里；可以直接再点归档或确认按钮重试。
-- **归档成功后的撤销提示**：归档成功后在页面底部弹出“已归档「标题」”，带“撤销”和关闭按钮，约 8 秒后自动消失。点“撤销”调用 `uiWorkspace.unarchiveSession(id)`；成功显示“已取消归档「标题」”约 4 秒，会话按宿主状态重新出现（固定偏好保留，所以空闲固定会话会恢复固定行）。撤销失败会在提示中显示原因和“重试”，不会丢失会话；操作期间按钮禁用防重复。状态变化同步写入 `aria-live="polite"` 区域供读屏播报。
+- **归档成功后的撤销提示**：归档成功后在页面底部弹出“已归档「标题」”，带“撤销”和关闭按钮，约 8 秒后自动消失。点“撤销”调用 `uiWorkspace.unarchiveSession(id)`；成功显示“已取消归档「标题」”约 4 秒，会话按宿主状态重新出现（暂留偏好保留，所以空闲暂留会话会恢复暂留行）。撤销失败会在提示中显示原因和“重试”，不会丢失会话；操作期间按钮禁用防重复。状态变化同步写入 `aria-live="polite"` 区域供读屏播报。
 - 归档行为、权限和停止工作都由 DSH 宿主决定；当前环境没有提供归档接口时，行内提示“归档失败”并可在提示中看到原因。
 - 归并模式下归档父会话由宿主报告被停止的工作（如子代理）；归档子代理只处理该子代理会话。已归档的会话不显示；失去父会话的活跃子代理按原有规则独立显示。
 
 ## 窄屏与触屏操作
 
-- 桌面精细指针：图钉和归档是行尾图标，悬停或键盘聚焦该行时出现；已固定的行图钉常显。
-- 触屏或宽度不超过 700px 的窗口：行尾图钉和归档图标收进一个 `⋯`“更多操作”菜单，菜单里是“固定到进行中 / 取消固定”和“归档会话”；已固定行仍保留直接的图钉图标作为状态提示和快捷入口。菜单打开后焦点落在第一项，支持方向键上下移动、`Esc` 关闭并归还焦点、点击外部/滚动/缩放关闭。
+- 桌面精细指针：图钉和归档是行尾图标，悬停或键盘聚焦该行时出现；已暂留的行图钉常显。
+- 触屏或宽度不超过 700px 的窗口：行尾图钉和归档图标收进一个 `⋯`“更多操作”菜单，菜单里是“暂留到进行中 / 取消暂留”和“归档会话”；已暂留行仍保留直接的图钉图标作为状态提示和快捷入口。菜单打开后焦点落在第一项，支持方向键上下移动、`Esc` 关闭并归还焦点、点击外部/滚动/缩放关闭。
 - 待审批行的“批准 / 拒绝”仍按原规则显示；确认浮层、撤销提示和更多菜单都使用 DSH 主题 token，并跟随浅色 / 深色主题。
 
 ## 排序
@@ -95,14 +105,14 @@
 3. 出错未读
 4. 刚完成未读
 
-同一层内按更新时间倒序；归并时父行按聚合后的状态和最近更新时间排序。**固定行整体置顶**，固定行内部仍按上述优先级与更新时间排序。
+同一层内按更新时间倒序；归并时父行按聚合后的状态和最近更新时间排序。**在“进行中”分组内部，暂留行整体排在其余行前面**；暂留行之间仍按上述优先级与更新时间排序。这里的组内排前不是原生“置顶”。
 
 ## 状态颜色与“看过了”
 
 - 强调色跟随 DSH 主题 token：运行中用品牌主色（浅色主题 `#4176e6`，深色主题取 DSH 的 `deepseek-450`；同时提供 `--dsw-alias-state-business-primary` 回退），等你处理用警告色，出错用错误色，刚完成用成功色。切换浅色/深色或主题，颜色随之变化。
 - **点进去的完成态不再刺眼**：当“刚完成”或“出错未读”的会话正是当前打开的会话时，该行保留（见下节）但圆点和状态文字从绿色/红色退成中性灰；如果列表里只剩这种已读行，分组标题的强调点也一起变中性。别的未读完成/出错行仍保留自己的颜色。
 - 这同样适用于选中的子代理：它自己的完成色退掉，未读的兄弟会话和仍在运行的父会话继续显示各自颜色。状态文字保留（“刚完成”“出错未读”），只是不再着色。
-- 被固定但已经空闲/已读的完成会话显示中性灰圆点、固定实心图钉和弱化的“已固定”标记，不再保留完成色或错误色。
+- 被暂留但已经空闲/已读的完成会话显示中性灰圆点、实心图钉和弱化的“已暂留”标记，不再保留完成色或错误色。
 
 ## 待审批的“批准 / 拒绝”
 
@@ -114,7 +124,7 @@
 
 ## 看完才走
 
-一条“刚完成未读”或“出错未读”被点开后，会留在原位直到你切到别的会话才移除，避免鼠标下的行突然消失。同一会话如果本来就在你眼前读着、跑完后才出现在列表里，也同样保留到你离开它为止；宿主在阅读后清掉未读位不会把它带走。只有真正切到别的会话才释放。这是有意为之。选中的子代理在未读被清掉后仍借由“选中强制跟随”留在父行下，离开即消失。**点了图钉的会话不遵循这个“离开就消失”的规则，会一直留在列表里，直到你取消固定。** 归档成功后保留状态立即解除，不会留下已归档的“幽灵行”。
+一条“刚完成未读”或“出错未读”被点开后，会留在原位直到你切到别的会话才移除，避免鼠标下的行突然消失。同一会话如果本来就在你眼前读着、跑完后才出现在列表里，也同样保留到你离开它为止；宿主在阅读后清掉未读位不会把它带走。只有真正切到别的会话才释放。这是有意为之。选中的子代理在未读被清掉后仍借由“选中强制跟随”留在父行下，离开即消失。**点了图钉的会话不遵循这个“离开就消失”的规则，会一直留在列表里，直到你取消暂留。** 归档成功后保留状态立即解除，不会留下已归档的“幽灵行”。
 
 ## 数据来源与隐私
 
@@ -122,13 +132,13 @@
 
 - 归档调用 DSH 的 `uiWorkspace.archiveSession`（活跃工作确认后带 `stopActivity: true`），撤销调用 `uiWorkspace.unarchiveSession`；均由宿主执行权限检查、停止工作和更新归档列表。插件不额外发网络请求，也不保存归档结果；撤销提示和 `aria-live` 播报文本只存在于当前页面内存。
 - 不联网、不发请求、不注册路由、不写 Host 逻辑。
-- 只在本机 `localStorage` 保存界面偏好：`dsh-sidebar-active:collapsed.v1`（折叠）、`dsh-sidebar-active:subagent-mode.v1`（归并/平铺）、`dsh-sidebar-active:expanded.v1`（哪些父行展开了，最多 100 个）、`dsh-sidebar-active:pinned.v1`（固定的会话 ID，最多 100 个）。
+- 只在本机 `localStorage` 保存界面偏好：`dsh-sidebar-active:collapsed.v1`（折叠）、`dsh-sidebar-active:subagent-mode.v1`（归并/平铺）、`dsh-sidebar-active:expanded.v1`（哪些父行展开了，最多 100 个）、`dsh-sidebar-active:retained.v1`（暂留的会话 ID，最多 100 个）。旧版的 `dsh-sidebar-active:pinned.v1` 仅用于一次性迁移，读取后会自动改写为新键。
 - 不存储会话内容、审批结果或任何凭据。
 
 ## 文件
 
 - `lib/index.js`：Host 空入口。
-- `lib/client.js`：浏览器端分组、子代理归并、图钉固定、会话归档确认浮层与撤销提示、窄屏更多操作菜单、状态订阅、行内审批、快捷键、右键菜单与样式。
+- `lib/client.js`：浏览器端分组与稳定区块顺序保护、子代理归并、分组内暂留、会话归档确认浮层与撤销提示、窄屏更多操作菜单、状态订阅、行内审批、快捷键、右键菜单与样式。
 - `test/sidebar.test.mjs`：用 jsdom 加载真实 `client.js` 的测试。
 - `locale/zh.json`、`locale/en.json`：插件标题与简介。
 - `cordis.patch.yml`：安装时插入的插件行。
@@ -141,18 +151,18 @@
 ```sh
 npm install
 npm run check   # 语法检查
-npm test        # 26 项测试
+npm test        # 28 项测试
 ```
 
 运行时零依赖，仅开发测试使用 `jsdom`。
 
 客户端热重载或重复执行插件时只保留一个挂载实例：新实例会先释放旧实例，并清理旧版本遗留的分组、菜单和样式节点；旧定时器若再次插入旧节点也会保持隐藏。升级时若当前页面已有重复的“进行中”分组，刷新一次即可清除。
 
-状态订阅仍会即时调度渲染；兜底的 1 秒轮询在页面不可见时暂停，并在页面重新可见时刷新一次，避免后台空转。
+状态订阅仍会即时调度渲染；兜底的 1 秒轮询在页面不可见时暂停，并在页面重新可见时刷新一次，避免后台空转。负责分组顺序的 `MutationObserver` 只观察当前侧栏容器，挂载切换时改观察目标，卸载时断开。
 
 ## English summary
 
-**Sidebar Active** is a small pure-client plugin for DeepSeek Harness. It adds a collapsible *Active* group to the left sidebar with running, waiting and unread-completed sessions. Each row has a pin button and an archive button: pinned sessions stay at the top even after they finish and become idle (with a muted “已固定” marker), while archiving calls DSH's own `uiWorkspace.archiveSession`. If active work makes the host refuse, an anchored confirmation dialog lists the specific work before calling it with `stopActivity: true`. Successful archiving shows an undo toast backed by `uiWorkspace.unarchiveSession`, with retry on failure. Touch and narrow windows collapse pin/archive into an overflow menu. Pending approvals can be approved or rejected inline, and `Alt+J` / `Alt+K` cycle through visible rows. Subagents roll up into their parent by default with a `+N` badge to expand indented child rows; a right-click menu on the header switches between roll-up and a flat subagent list, persisted locally. Completion tints clear on rows currently being read. Zero runtime dependencies, no network, no extra routes.
+**Sidebar Active** is a small pure-client plugin for DeepSeek Harness. It adds a collapsible *Active* group to the left sidebar with running, waiting and unread-completed sessions. The group stays in a fixed visual and DOM order: the host's native pinned block → **Active** → ordinary conversations. When the host relocates its pinned host, a MutationObserver puts Active back immediately, and CSS `order` keeps the same order during remounts. Each row has a pin-icon **retain** button (暂留) and an archive button. Retaining is local to the Active group only: retained rows stay after they finish and become idle (with a muted “已暂留” marker) and lead the order inside Active; it never calls the host's pin APIs or changes the native pinned block. Archiving calls DSH's own `uiWorkspace.archiveSession`; if active work makes the host refuse, an anchored confirmation dialog lists the specific work before calling it with `stopActivity: true`. Successful archiving shows an undo toast backed by `uiWorkspace.unarchiveSession`, with retry on failure. Touch and narrow windows collapse retain/archive into an overflow menu. Pending approvals can be approved or rejected inline, and `Alt+J` / `Alt+K` cycle through visible rows. Subagents roll up into their parent by default with a `+N` badge to expand indented child rows; a right-click menu on the header switches between roll-up and a flat subagent list, persisted locally. Completion tints clear on rows currently being read. Zero runtime dependencies, no network, no extra routes.
 
 ## 许可
 

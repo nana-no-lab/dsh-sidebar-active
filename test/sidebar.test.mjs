@@ -976,7 +976,7 @@ test('DOM: flat mode leaves every subagent row flush left, whether or not its ma
   env.dispose()
 })
 
-test('buildRows: pinned sessions stay when idle, sort first, and a pinned subagent stays under its main parent', () => {
+test('buildRows: retained sessions stay when idle, sort first, and a retained subagent stays under its main parent', () => {
   const env = makeEnv()
   const api = loadPlugin(mainClient, env.win).factory().__test
   seed(env, ['pDonePin', 'pActivePin', 'pIdlePin', 'pRun', 'pSubParent', 'cSubPin', 'pArchivedPin'], {
@@ -1031,7 +1031,7 @@ test('buildRows: pinned sessions stay when idle, sort first, and a pinned subage
   assert.equal(flat.some((row) => row.id === 'pSubParent'), false, 'flat mode never synthesizes a parent for a pinned child')
 })
 
-test('DOM: the pin button keeps a session after it becomes idle, persists, and never opens the session', async () => {
+test('DOM: the retain button keeps a session after it becomes idle, persists, and never opens the session', async () => {
   const env = makeEnv()
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { win } = env
@@ -1047,15 +1047,15 @@ test('DOM: the pin button keeps a session after it becomes idle, persists, and n
 
   assert.deepEqual(rowIds(), ['p1', 'p2'])
   assert.equal(pin('p2').getAttribute('aria-pressed'), 'false')
-  assert.equal(pin('p2').getAttribute('title'), '固定到进行中')
+  assert.equal(pin('p2').getAttribute('title'), '暂留到进行中')
   assert.equal(pin('p2').querySelector('[data-dsa-pin-head]').getAttribute('fill'), 'none')
 
   pin('p2').click()
   assert.deepEqual(env.opened, [], 'clicking the pin must not open the session')
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2'])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['p2'])
   assert.equal(row('p2').getAttribute('data-dsa-pinned'), 'true')
   assert.equal(pin('p2').getAttribute('aria-pressed'), 'true')
-  assert.equal(pin('p2').getAttribute('aria-label'), '取消固定 主会话二')
+  assert.equal(pin('p2').getAttribute('aria-label'), '取消暂留 主会话二')
   assert.equal(pin('p2').querySelector('[data-dsa-pin-head]').getAttribute('fill'), 'currentColor')
   assert.deepEqual(rowIds(), ['p2', 'p1'], 'pinned rows come before unpinned rows')
   const style = document.querySelector('[data-dsa-style]').textContent
@@ -1068,8 +1068,8 @@ test('DOM: the pin button keeps a session after it becomes idle, persists, and n
   assert.equal(row('p2').querySelector('[data-dsa-dot]').getAttribute('data-dsa-dot'), 'idle')
   assert.equal(text(row('p2').querySelector('[data-dsa-state]')), '')
   assert.equal(row('p2').hasAttribute('data-dsa-pinned'), true)
-  assert.equal(pin('p2').getAttribute('title'), '取消固定')
-  assert.match(row('p2').getAttribute('title'), /已固定/)
+  assert.equal(pin('p2').getAttribute('title'), '取消暂留')
+  assert.match(row('p2').getAttribute('title'), /已暂留/)
   assert.equal(document.querySelector('[data-dsa-group]').hidden, false)
   assert.equal(text(document.querySelector('[data-dsa-count]')), '2', 'the pinned row counts as one top-level row')
 
@@ -1082,7 +1082,7 @@ test('DOM: the pin button keeps a session after it becomes idle, persists, and n
 
   // Pin the still-running row, then clear all activity: only pinned rows remain.
   pin('p1').click()
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2', 'p1'])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['p2', 'p1'])
   env.status.set(new Map([['p1', {}], ['p2', {}]]))
   await sleep(40)
   assert.deepEqual(rowIds().sort(), ['p1', 'p2'])
@@ -1090,20 +1090,84 @@ test('DOM: the pin button keeps a session after it becomes idle, persists, and n
 
   // Unpin both: idle sessions drop out and the group hides.
   pin('p1').click()
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['p2'])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['p2'])
   await sleep(40)
   assert.deepEqual(rowIds(), ['p2'])
   pin('p2').click()
   await sleep(40)
   assert.deepEqual(rowIds(), [])
   assert.equal(document.querySelector('[data-dsa-group]').hidden, true)
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), [])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), [])
   env.dispose()
 })
 
-test('DOM: restored pins keep an idle subagent nested under a pinned parent, stay clickable for unpin, and join Alt+J cycling', async () => {
+test('DOM: legacy pinned preference migrates to retained key and still keeps an idle row', async () => {
   const env = makeEnv()
-  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pIdle', 'c1']))
+  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pIdle']))
+  loadPlugin(mainClient, env.win).factory().apply(env.ctx)
+  const { win } = env
+  const { document } = win
+  seed(env, ['pIdle'], {}, { pIdle: { displayTitle: '旧偏好会话', updatedAt: 1 } })
+  await sleep(40)
+  assert.equal(win.localStorage.getItem('dsh-sidebar-active:retained.v1'), JSON.stringify(['pIdle']))
+  assert.equal(win.localStorage.getItem('dsh-sidebar-active:pinned.v1'), null)
+  const row = document.querySelector('[data-dsa-row][data-session-id="pIdle"]')
+  assert.ok(row)
+  assert.equal(row.hasAttribute('data-dsa-pinned'), true)
+  assert.match(row.getAttribute('title'), /已暂留/)
+  assert.equal(text(row.querySelector('[data-dsa-state]')), '')
+  assert.match(document.querySelector('[data-dsa-style]').textContent, /\[data-dsa-row\]\[data-dsa-pinned-idle="true"\] \[data-dsa-state\]::before\{content:"已暂留"\}/)
+  row.querySelector('[data-dsa-pin]').click()
+  await sleep(30)
+  assert.equal(win.localStorage.getItem('dsh-sidebar-active:retained.v1'), '[]')
+  assert.equal(document.querySelector('[data-dsa-row][data-session-id="pIdle"]'), null)
+  env.dispose()
+})
+
+test('DOM: Active stays after the runtime pinned host and before workspaces when the host relocates', async () => {
+  const env = makeEnv()
+  const { win } = env
+  const { document } = win
+  const sidebar = document.getElementById('sidebar')
+  const workspaces = sidebar.querySelector('[data-slot="sidebar.workspaces"]')
+  const host = document.createElement('div')
+  host.setAttribute('data-runtime-pinned-host', '')
+  sidebar.insertBefore(host, workspaces)
+  seed(env, ['r1'], { r1: { running: true } }, {
+    r1: { displayTitle: '进行中的会话', updatedAt: 1 },
+  })
+  loadPlugin(mainClient, win).factory().apply(env.ctx)
+  await sleep(40)
+  const order = () => [...sidebar.children].map((el) => {
+    if (el === host) return 'pinned'
+    if (el.hasAttribute('data-dsa-group')) return 'active'
+    if (el === workspaces) return 'workspaces'
+    return 'other'
+  })
+  assert.deepEqual(order(), ['pinned', 'active', 'workspaces'])
+  const style = document.querySelector('[data-dsa-style]').textContent
+  assert.match(style, /:has\(> \[data-dsa-group\]\) > \[data-runtime-pinned-host\]\{order:-20!important\}/)
+  assert.match(style, /:has\(> \[data-dsa-group\]\) > \[data-dsa-group\]\{order:-10!important\}/)
+
+  // When pinned content mounts, the runtime can relocate its host to the end.
+  sidebar.insertBefore(host, workspaces)
+  assert.deepEqual(order(), ['active', 'pinned', 'workspaces'], 'host was moved by the runtime')
+  await sleep(20)
+  assert.deepEqual(order(), ['pinned', 'active', 'workspaces'], 'Active follows the host immediately')
+
+  // Ordinary renders and static host placement must keep the same canonical DOM order.
+  sidebar.insertBefore(host, sidebar.querySelector('[data-dsa-group]'))
+  env.status.set(new Map([['r1', { running: true }], ['r2', { completionUnread: true }]]))
+  env.sessions.set({ ids: ['r1', 'r2'], byId: { r1: { displayTitle: '进行中的会话', updatedAt: 1 }, r2: { displayTitle: '刚完成会话', updatedAt: 2 } } })
+  await sleep(60)
+  assert.deepEqual(order(), ['pinned', 'active', 'workspaces'])
+  assert.deepEqual([...sidebar.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id')), ['r1', 'r2'])
+  env.dispose()
+})
+
+test('DOM: restored retained rows keep an idle subagent nested under a retained parent, stay clickable for cancel, and join Alt+J cycling', async () => {
+  const env = makeEnv()
+  env.win.localStorage.setItem('dsh-sidebar-active:retained.v1', JSON.stringify(['pIdle', 'c1']))
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { win } = env
   const { document } = win
@@ -1130,7 +1194,7 @@ test('DOM: restored pins keep an idle subagent nested under a pinned parent, sta
 
   // While c1 is selected it remains visible even after unpinning; leaving c1 collapses it.
   row('c1').querySelector('[data-dsa-pin]').click()
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pIdle'])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['pIdle'])
   env.uiWorkspace.mainReference.sessionId = 'pIdle'
   env.render()
   await sleep(40)
@@ -1141,19 +1205,19 @@ test('DOM: restored pins keep an idle subagent nested under a pinned parent, sta
   await sleep(40)
   assert.deepEqual(rowIds(), [])
   assert.equal(document.querySelector('[data-dsa-group]').hidden, true)
-  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), [])
+  assert.deepEqual(JSON.parse(win.localStorage.getItem('dsh-sidebar-active:retained.v1')), [])
   env.dispose()
 })
 
-test('DOM: archive on a selected pinned completed row calls uiWorkspace without opening, shows busy, and removes it cleanly', async () => {
+test('DOM: archive on a selected retained completed row calls uiWorkspace without opening, shows busy, and removes it cleanly', async () => {
   const env = makeEnv()
-  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pDone']))
+  env.win.localStorage.setItem('dsh-sidebar-active:retained.v1', JSON.stringify(['pDone']))
   env.uiWorkspace.mainReference.sessionId = 'pDone'
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { document } = env.win
   seed(env, ['pRun', 'pDone'], { pRun: { running: true }, pDone: { completionUnread: true } }, {
     pRun: { displayTitle: '仍在运行', updatedAt: 50 },
-    pDone: { displayTitle: '刚完成并固定', updatedAt: 20 },
+    pDone: { displayTitle: '刚完成并暂留', updatedAt: 20 },
   })
   await sleep(40)
   const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
@@ -1191,7 +1255,7 @@ test('DOM: archive on a selected pinned completed row calls uiWorkspace without 
   assert.deepEqual(rowIds(), ['pRun'])
   assert.equal(row('pDone'), null)
   assert.equal(document.querySelector('[data-dsa-group]').hidden, false)
-  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pDone'], 'archiving keeps the local pin preference')
+  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['pDone'], 'archiving keeps the local retained preference')
   assert.deepEqual(env.opened, [])
   env.dispose()
 })
@@ -1341,13 +1405,13 @@ test('DOM: archive failures show a retryable row error, keep the row, and a retr
   env.dispose()
 })
 
-test('DOM: archive success shows an undo toast; undo can fail and retry, restores a pinned idle row, and announces state', async () => {
+test('DOM: archive success shows an undo toast; undo can fail and retry, restores a retained idle row, and announces state', async () => {
   const env = makeEnv()
-  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pDone']))
+  env.win.localStorage.setItem('dsh-sidebar-active:retained.v1', JSON.stringify(['pDone']))
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { document } = env.win
   seed(env, ['pDone'], { pDone: { completionUnread: true } }, {
-    pDone: { displayTitle: '已完成的固定会话', updatedAt: 20 },
+    pDone: { displayTitle: '已完成的暂留会话', updatedAt: 20 },
   })
   await sleep(40)
   const rowIds = () => [...document.querySelectorAll('[data-dsa-row]')].map((row) => row.getAttribute('data-session-id'))
@@ -1359,9 +1423,9 @@ test('DOM: archive success shows an undo toast; undo can fail and retry, restore
   await sleep(60)
   assert.deepEqual(rowIds(), [])
   assert.equal(toast().hidden, false)
-  assert.equal(toastText(), '已归档「已完成的固定会话」')
+  assert.equal(toastText(), '已归档「已完成的暂留会话」')
   assert.equal(text(undo()), '撤销')
-  assert.equal(text(document.querySelector('[data-dsa-live]')), '已归档 已完成的固定会话')
+  assert.equal(text(document.querySelector('[data-dsa-live]')), '已归档 已完成的暂留会话')
 
   // The session finished while archived; unarchiving it brings back a pinned idle row.
   env.status.set(new Map([['pDone', {}]]))
@@ -1379,7 +1443,7 @@ test('DOM: archive success shows an undo toast; undo can fail and retry, restore
   undo().click()
   assert.equal(text(undo()), '撤销中…')
   assert.equal(undo().disabled, true)
-  assert.equal(toastText(), '正在取消归档「已完成的固定会话」…')
+  assert.equal(toastText(), '正在取消归档「已完成的暂留会话」…')
   assert.deepEqual(env.unarchiveCalls, ['pDone'])
   await sleep(50)
   assert.equal(toastText(), '撤销失败：恢复失败')
@@ -1392,9 +1456,9 @@ test('DOM: archive success shows an undo toast; undo can fail and retry, restore
   await sleep(60)
   assert.deepEqual(env.unarchiveCalls, ['pDone', 'pDone'])
   assert.deepEqual(rowIds(), ['pDone'])
-  assert.equal(toastText(), '已取消归档「已完成的固定会话」')
+  assert.equal(toastText(), '已取消归档「已完成的暂留会话」')
   assert.equal(undo().hidden, true)
-  assert.equal(text(document.querySelector('[data-dsa-live]')), '已取消归档 已完成的固定会话')
+  assert.equal(text(document.querySelector('[data-dsa-live]')), '已取消归档 已完成的暂留会话')
   assert.equal(row('pDone').hasAttribute('data-dsa-pinned'), true)
   assert.equal(row('pDone').hasAttribute('data-dsa-pinned-idle'), true)
   assert.equal(text(row('pDone').querySelector('[data-dsa-state]')), '')
@@ -1404,14 +1468,14 @@ test('DOM: archive success shows an undo toast; undo can fail and retry, restore
   assert.equal(document.querySelector('[data-dsa-live]'), null)
 })
 
-test('DOM: touch/narrow overflow menu exposes pin and archive, and pinned idle rows carry a fixed marker', async () => {
+test('DOM: touch/narrow overflow menu exposes retain and archive, and retained idle rows carry a 已暂留 marker', async () => {
   const env = makeEnv()
-  env.win.localStorage.setItem('dsh-sidebar-active:pinned.v1', JSON.stringify(['pIdle']))
+  env.win.localStorage.setItem('dsh-sidebar-active:retained.v1', JSON.stringify(['pIdle']))
   loadPlugin(mainClient, env.win).factory().apply(env.ctx)
   const { document } = env.win
   seed(env, ['pIdle', 'pDone', 'pRun'], { pDone: { completionUnread: true }, pRun: { running: true } }, {
-    pIdle: { displayTitle: '固定后的空闲会话', updatedAt: 10 },
-    pDone: { displayTitle: '待固定的完成会话', updatedAt: 20 },
+    pIdle: { displayTitle: '暂留后的空闲会话', updatedAt: 10 },
+    pDone: { displayTitle: '待暂留的完成会话', updatedAt: 20 },
     pRun: { displayTitle: '普通运行会话', updatedAt: 30 },
   })
   await sleep(40)
@@ -1423,24 +1487,24 @@ test('DOM: touch/narrow overflow menu exposes pin and archive, and pinned idle r
   assert.equal(row('pIdle').hasAttribute('data-dsa-pinned-idle'), true)
   assert.equal(row('pRun').hasAttribute('data-dsa-pinned-idle'), false)
   const style = document.querySelector('[data-dsa-style]').textContent
-  assert.match(style, /\[data-dsa-row\]\[data-dsa-pinned-idle="true"\] \[data-dsa-state\]::before\{content:"已固定"\}/)
+  assert.match(style, /\[data-dsa-row\]\[data-dsa-pinned-idle="true"\] \[data-dsa-state\]::before\{content:"已暂留"\}/)
   assert.match(style, /@media \(hover:none\),\(max-width:700px\)\{[\s\S]*?\[data-dsa-more\]\{display:inline-flex\}/)
   assert.equal(more('pDone').getAttribute('aria-haspopup'), 'menu')
 
   more('pDone').click()
   assert.equal(menu().hidden, false)
   assert.equal(menu().getAttribute('data-session-id'), 'pDone')
-  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['固定到进行中', '归档会话'])
+  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['暂留到进行中', '归档会话'])
   assert.equal(document.activeElement, menu().querySelector('[data-dsa-row-menu-item="pin"]'))
   menu().querySelector('[data-dsa-row-menu-item="pin"]').click()
   assert.equal(menu().hidden, true)
-  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:pinned.v1')), ['pIdle', 'pDone'])
+  assert.deepEqual(JSON.parse(env.win.localStorage.getItem('dsh-sidebar-active:retained.v1')), ['pIdle', 'pDone'])
   assert.deepEqual(rowIds(), ['pDone', 'pIdle', 'pRun'])
   assert.equal(row('pDone').querySelector('[data-dsa-pin]').getAttribute('aria-pressed'), 'true')
   assert.deepEqual(env.opened, [])
 
   more('pDone').click()
-  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['取消固定', '归档会话'])
+  assert.deepEqual([...menu().querySelectorAll('[data-dsa-row-menu-item]')].map((item) => text(item)), ['取消暂留', '归档会话'])
   menu().querySelector('[data-dsa-row-menu-item="archive"]').click()
   await sleep(60)
   assert.equal(menu().hidden, true)

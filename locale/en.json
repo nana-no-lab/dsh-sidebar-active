@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Sidebar active",
-    "description": "A compact collapsible Active group in the left sidebar for sessions that are running, waiting for you, or finished but unread. Sessions can be pinned to stay in the group or archived: active work is listed in a confirmation popover before stopping, and archiving can be undone from a toast. On touch or narrow windows pin and archive live in a More actions menu. Subagents roll up into their main conversation with expandable details, pending approvals can be approved or rejected inline, and Alt+J / Alt+K cycle through the list."
+    "description": "A compact collapsible Active group in the left sidebar for sessions that are running, waiting for you, or finished but unread. The sidebar always orders the native pinned block, then Active, then ordinary conversations. Finished sessions can be retained inside Active only, or archived: active work is listed in a confirmation popover before stopping, and archiving can be undone from a toast. On touch or narrow windows, retain and archive live in a More actions menu. Subagents roll up into their main conversation with expandable details, pending approvals can be approved or rejected inline, and Alt+J / Alt+K cycle through the list."
   }
 }
